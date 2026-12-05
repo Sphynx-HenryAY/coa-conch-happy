@@ -348,6 +348,19 @@ body.page-records main { max-width: 1440px; }
 
 .prediction-card h3 { margin: 0 0 8px; font-size: 15px; color: var(--muted); font-weight: 600; }
 
+.prediction-card.exact {
+  background: linear-gradient(135deg, rgba(51, 214, 192, 0.28), rgba(31, 163, 143, 0.1));
+  border-color: rgba(51, 214, 192, 0.65);
+}
+
+.prediction-card.close {
+  background: linear-gradient(135deg, rgba(255, 207, 92, 0.22), rgba(255, 169, 77, 0.08));
+  border-color: rgba(255, 207, 92, 0.65);
+}
+
+.prediction-card.exact h3 { color: #a9fff2; }
+.prediction-card.close h3 { color: var(--gold); }
+
 .prediction-main {
   display: flex;
   align-items: baseline;
@@ -366,7 +379,19 @@ body.page-records main { max-width: 1440px; }
   letter-spacing: 1px;
 }
 
-.prediction-note { color: var(--muted); font-size: 14px; }
+.prediction-card.exact .prediction-winner { color: #a9fff2; }
+.prediction-card.close .prediction-winner { color: var(--gold); }
+
+.prediction-note {
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+}
+
+.prediction-card.exact .prediction-note { color: #a9fff2; }
+.prediction-card.close .prediction-note { color: var(--gold); }
 
 .distribution { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 

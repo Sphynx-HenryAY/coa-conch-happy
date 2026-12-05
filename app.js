@@ -2436,15 +2436,20 @@ function renderResults(options) {
   const pred = el("predictionCard");
   if (ranked.length) {
     pred.classList.remove("hidden");
+    pred.classList.toggle("exact", exact.length > 0);
+    pred.classList.toggle("close", exact.length === 0);
     const [winner, count] = ranked[0];
-    const label = exact.length ? t("results.predExactLabel") : t("results.predCloseLabel");
+    const isExact = exact.length > 0;
+    const label = isExact ? t("results.predExactLabel") : t("results.predCloseLabel");
+    const note = isExact ? t("results.predExactNote") : t("results.predCloseNote");
     const chips = ranked.map(([w, c]) => {
       const pct = Math.round((c / groupSize) * 100);
       return `<span class="dist-chip">${escHtml(conchLabel(w))} <strong>${c}</strong> · ${pct}%</span>`;
     }).join("");
-    pred.innerHTML = `<h3>${escHtml(label)}</h3><div class="prediction-main"><span class="prediction-winner">${escHtml(t("results.predMain", { name: conchLabel(winner), total: groupSize, count }))}</span></div><div class="distribution">${chips}</div>`;
+    pred.innerHTML = `<h3>${escHtml(label)}</h3><div class="prediction-main"><span class="prediction-winner">${escHtml(t("results.predMain", { name: conchLabel(winner), total: groupSize, count }))}</span></div><div class="prediction-note">${escHtml(note)}</div><div class="distribution">${chips}</div>`;
   } else {
     pred.classList.add("hidden");
+    pred.classList.remove("exact", "close");
   }
 
   el("exactCount").textContent = t("results.count", { n: exact.length });
