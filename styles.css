@@ -405,6 +405,19 @@ body.page-records main { max-width: 1440px; }
   background: rgba(9, 14, 28, 0.6);
 }
 
+.record.record-full {
+  border-color: rgba(51, 214, 192, 0.6);
+  background: linear-gradient(135deg, rgba(51, 214, 192, 0.2), rgba(31, 163, 143, 0.06));
+}
+
+.record.record-partial {
+  border-color: rgba(255, 207, 92, 0.55);
+  background: linear-gradient(135deg, rgba(255, 207, 92, 0.17), rgba(255, 169, 77, 0.05));
+}
+
+.record-full .sim-label { color: #a9fff2; }
+.record-partial .sim-label { color: var(--gold); }
+
 .record-top {
   display: flex;
   align-items: center;

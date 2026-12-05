@@ -2545,6 +2545,7 @@ function recordCard(item, input) {
   const { record, matched, shared, index } = item;
   const isExtra = index >= baseRecords.length;
   const pct = Math.round((matched / MAX_CONCH) * 100);
+  const isFull = matched === MAX_CONCH && shared === MAX_CONCH;
 
   const tags = Object.entries(record.conch).map(([name, em]) => {
     let cls = "conch-tag";
@@ -2555,7 +2556,7 @@ function recordCard(item, input) {
   }).join("");
 
   return `
-    <div class="record">
+    <div class="record ${isFull ? "record-full" : "record-partial"}">
       <div class="record-top">
         <span class="record-index">#${index + 1}${isExtra ? ` <span class="added-badge">${t("results.addedBadge")}</span>` : ""}</span>
         <span class="sim-label">${t("results.matchLabel", { matched, pct })}</span>
