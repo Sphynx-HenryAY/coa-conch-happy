@@ -304,6 +304,8 @@ function applyStaticI18n() {
     btn.classList.toggle("on", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
   });
+  const filter = document.getElementById("dataFilter");
+  if (filter) filter.setAttribute("lang", lang);
 }
 
 function initI18n() {
@@ -1711,7 +1713,7 @@ function normCell(v) {
   return String(v == null ? "" : v).replace(/\u00a0/g, " ").trim();
 }
 
-function parseRows(rows) {
+function parseRows(rows, opts = {}) {
   rows = Array.isArray(rows) ? rows : [];
 
   const isWinHeader = (cell) => {
@@ -1760,7 +1762,8 @@ function parseRows(rows) {
     let winnerRaw = winIdx >= 0 ? (cells[winIdx] || "") : "";
     if (WINNER_ALIAS[winnerRaw]) { winnerRaw = WINNER_ALIAS[winnerRaw]; normalized++; }
     const winner = canonicalAliasExact(winnerRaw) || winnerRaw;
-    if (Object.keys(conch).length && CONCH_LIST.includes(winner)) records.push({ conch, winner });
+    const winnerOk = opts.allowUnknownWinner ? !!winner : CONCH_LIST.includes(winner);
+    if (Object.keys(conch).length && winnerOk) records.push({ conch, winner });
     else skipped++;
   }
   return { records, skipped, normalized };
@@ -2019,7 +2022,7 @@ async function loadFromSheet() {
   setDataHint(t("sheet.statusLoading"));
   try {
     const data = await sheetCall("load");
-    const parsed = parseRows(data.values);
+    const parsed = parseRows(data.values, { allowUnknownWinner: true });
     if (!parsed.records.length) {
       setSheetStatus(t("sheet.empty"), true);
       setDataHint(t("sheet.empty"));
@@ -2399,10 +2402,16 @@ function runMatch() {
   });
   const ranked = Object.entries(winners).sort((a, b) => b[1] - a[1]);
 
-  const closest = [...scored]
-    .filter((x) => !(exact.length && x.matched === MAX_CONCH && x.shared === MAX_CONCH))
-    .sort((a, b) => (b.matched - a.matched) || (b.shared - a.shared))
-    .slice(0, 8);
+  // Conflicting records (same conch combination, different winners) are all
+  // relevant, so show every matched record instead of capping the list at 8.
+  const conflict = new Set(group.map((g) => g.record.winner)).size > 1;
+  const byScore = (a, b) => (b.matched - a.matched) || (b.shared - a.shared);
+  const closest = conflict && !exact.length
+    ? [...group].sort(byScore)
+    : [...scored]
+      .filter((x) => !(exact.length && x.matched === MAX_CONCH && x.shared === MAX_CONCH))
+      .sort(byScore)
+      .slice(0, 8);
 
   state.results = { input, exact, closest, ranked, best, groupSize: group.length };
   renderResults();
@@ -2595,6 +2604,13 @@ function fillSelect(sel, values, current, blankLabel, labelFn) {
   sel.value = values.includes(current) ? current : "";
 }
 
+function winnerOptions() {
+  const extra = allRecords()
+    .map((rec) => rec && rec.winner)
+    .filter((name) => name && !CONCH_LIST.includes(name));
+  return CONCH_LIST.concat([...new Set(extra)]);
+}
+
 function readDraft(tr) {
   const conch = {};
   CONCH_LIST.forEach((name) => {
@@ -2634,6 +2650,7 @@ function renderDataTable() {
     if (live) tableEdit.draft = readDraft(live);
   }
   const records = allRecords();
+  const winners = winnerOptions();
   const q = tableQuery.trim().toLowerCase();
   body.innerHTML = "";
   let shown = 0;
@@ -2667,7 +2684,7 @@ function renderDataTable() {
 
     const wsel = document.createElement("select");
     wsel.dataset.field = "winner";
-    fillSelect(wsel, CONCH_LIST, rec.winner || "", t("records.choose"), (value) => conchLabel(value));
+    fillSelect(wsel, winners, rec.winner || "", t("records.choose"), (value) => conchLabel(value));
     addCell(wsel);
 
     const actions = document.createElement("td");
@@ -2700,7 +2717,7 @@ function renderDataTable() {
 
 function onTableCellChange(tr, meta, sel) {
   const rec = readDraft(tr);
-  const valid = Object.keys(rec.conch).length > 0 && CONCH_LIST.includes(rec.winner);
+  const valid = Object.keys(rec.conch).length > 0 && winnerOptions().includes(rec.winner);
   if (meta.isNew) {
     if (tableEdit) tableEdit.draft = rec;
     if (!valid) {
@@ -2825,10 +2842,19 @@ function initRecords() {
     if (file) readExcelFile(file);
     e.target.value = "";
   });
-  el("dataFilter").addEventListener("input", () => {
-    tableQuery = el("dataFilter").value.trim();
-    renderDataTable();
-  });
+  const filter = el("dataFilter");
+  if (filter) {
+    filter.setAttribute("lang", lang);
+    filter.setAttribute("dir", "auto");
+    filter.setAttribute("enterkeyhint", "search");
+    if (window.VoiceInput) {
+      VoiceInput.attach(filter, { lang: () => lang, label: () => t("records.search") });
+    }
+    filter.addEventListener("input", () => {
+      tableQuery = filter.value.trim();
+      renderDataTable();
+    });
+  }
   setupExcelDrop();
   setupSheetButtons();
   noteDataset();
@@ -2944,12 +2970,21 @@ function renderNameSettings() {
       input.className = "name-input";
       input.dataset.nameLang = code;
       input.value = names[code] || "";
+      input.setAttribute("lang", code);
+      input.setAttribute("dir", "auto");
+      input.setAttribute("autocomplete", "off");
+      input.setAttribute("autocapitalize", "off");
+      input.setAttribute("spellcheck", "false");
+      input.setAttribute("enterkeyhint", "done");
       input.setAttribute("aria-label", `${conchLabel(canon)} — ${code}`);
       input.addEventListener("input", () => {
         if (code !== "zh-Hant" && code !== "zh-Hans") return;
         if (code === lang) label.textContent = "🐚 " + (input.value.trim() || canon);
       });
       td.appendChild(input);
+      if (window.VoiceInput) {
+        VoiceInput.attach(input, { lang: code, label: `${conchLabel(canon)} — ${code}` });
+      }
       tr.appendChild(td);
     });
 
@@ -3008,6 +3043,9 @@ function resetLearnedConchAliases() {
 function initSettings() {
   initI18n();
   renderNameSettings();
+  const voiceOk = !!(window.VoiceInput && VoiceInput.supported);
+  document.querySelectorAll("[data-voice-supported]").forEach((node) => { node.hidden = !voiceOk; });
+  document.querySelectorAll("[data-voice-unsupported]").forEach((node) => { node.hidden = voiceOk; });
   const save = el("saveNamesBtn");
   if (save) save.addEventListener("click", saveNameSettings);
   const reset = el("resetNamesBtn");

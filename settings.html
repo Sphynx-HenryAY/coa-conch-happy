@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="styles.css?v=23" />
+  <link rel="stylesheet" href="styles.css?v=24" />
 </head>
 <body class="page-settings" data-page="settings">
   <div class="bg-glow"></div>
@@ -47,6 +47,8 @@
         </div>
       </div>
       <p class="panel-sub" data-i18n="settings.desc">每隻螺可設定英文、繁中、簡中名稱。上傳截圖時，OCR 會用這三個名稱一併比對。</p>
+      <p class="panel-sub voice-hint" data-voice-supported hidden data-i18n="voice.hint">點文字框右側的 🎤 可用語音輸入名稱；辨識語言會依欄位自動切換（英文、繁中、簡中）。</p>
+      <p class="panel-sub voice-hint voice-hint-off" data-voice-unsupported hidden data-i18n="voice.unsupported">此瀏覽器或此頁面無法使用語音輸入（需要 HTTPS 與麥克風支援）。請改用鍵盤或系統的語音輸入。</p>
       <div class="name-table-wrap">
         <table class="data-table name-table">
           <thead>
@@ -139,8 +141,9 @@
     <p data-i18n="settings.footer">名稱只儲存在此瀏覽器。下載 Excel 時仍使用固定的繁體中文欄位名稱。</p>
   </footer>
 
-  <script src="i18n.js?v=23"></script>
-  <script src="app.js?v=23"></script>
+  <script src="i18n.js?v=24"></script>
+  <script src="voice.js?v=24"></script>
+  <script src="app.js?v=24"></script>
   <script>
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
       addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));

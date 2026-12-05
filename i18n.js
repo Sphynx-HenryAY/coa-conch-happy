@@ -264,6 +264,16 @@ const I18N = {
     "sheet.defaultName": "Google Sheet",
     "sheet.settingsLink": "Google Sheet 設定",
     "hint.sheetSkipped": "略過 {n} 列。",
+    "voice.start": "用語音輸入",
+    "voice.stop": "停止語音輸入",
+    "voice.hint": "點文字框右側的 🎤 可用語音輸入名稱；辨識語言會依欄位自動切換（英文、繁中、簡中）。",
+    "voice.unsupported": "此瀏覽器或此頁面無法使用語音輸入（需要 HTTPS 與麥克風支援）。請改用鍵盤或系統的語音輸入。",
+    "voice.errPermission": "麥克風權限被封鎖。請允許此網站使用麥克風後再試。",
+    "voice.errNoMic": "找不到麥克風。",
+    "voice.errNetwork": "語音辨識需要網路連線。",
+    "voice.errNoSpeech": "沒有聽到語音，請再試一次。",
+    "voice.errLanguage": "瀏覽器的語音辨識不支援這個語言。",
+    "voice.errGeneric": "語音辨識失敗，請再試一次。",
     "settings.footer": "名稱只儲存在此瀏覽器。下載 Excel 時仍使用固定的繁體中文欄位名稱。"
   },
 
@@ -498,6 +508,16 @@ const I18N = {
     "sheet.defaultName": "Google Sheet",
     "sheet.settingsLink": "Google Sheet 设置",
     "hint.sheetSkipped": "略过 {n} 行。",
+    "voice.start": "用语音输入",
+    "voice.stop": "停止语音输入",
+    "voice.hint": "点文本框右侧的 🎤 可用语音输入名称；识别语言会依字段自动切换（英文、繁中、简中）。",
+    "voice.unsupported": "此浏览器或此页面无法使用语音输入（需要 HTTPS 与麦克风支持）。请改用键盘或系统的语音输入。",
+    "voice.errPermission": "麦克风权限被封锁。请允许此网站使用麦克风后再试。",
+    "voice.errNoMic": "找不到麦克风。",
+    "voice.errNetwork": "语音识别需要网络连线。",
+    "voice.errNoSpeech": "没有听到语音，请再试一次。",
+    "voice.errLanguage": "浏览器的语音识别不支持这个语言。",
+    "voice.errGeneric": "语音识别失败，请再试一次。",
     "settings.footer": "名称只存在此浏览器。下载 Excel 时仍使用固定的繁体中文栏位名称。"
   },
 
@@ -732,6 +752,16 @@ const I18N = {
     "sheet.defaultName": "Google Sheet",
     "sheet.settingsLink": "Google Sheets settings",
     "hint.sheetSkipped": "Skipped {n} row(s).",
+    "voice.start": "Voice input",
+    "voice.stop": "Stop voice input",
+    "voice.hint": "Tap the 🎤 button inside a field to dictate a name. The recognition language follows each field (English, Traditional or Simplified Chinese).",
+    "voice.unsupported": "Voice input is not available in this browser or on this page (it needs HTTPS and microphone support). Use the keyboard or your system’s dictation instead.",
+    "voice.errPermission": "Microphone access was blocked. Allow microphone permission for this site and try again.",
+    "voice.errNoMic": "No microphone was found.",
+    "voice.errNetwork": "Speech recognition needs an internet connection.",
+    "voice.errNoSpeech": "No speech was detected. Please try again.",
+    "voice.errLanguage": "This language is not supported by your browser’s speech recognition.",
+    "voice.errGeneric": "Voice recognition failed. Please try again.",
     "settings.footer": "Names are stored in this browser only. Excel downloads keep the fixed Traditional Chinese column names."
   }
 };
