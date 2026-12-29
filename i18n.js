@@ -12,7 +12,7 @@ const CONCH_DEFAULT_NAMES = {
   "礦工": { en: "Miner", "zh-Hant": "黃金礦工", "zh-Hans": "黄金矿工" },
   "爆螺": { en: "Fiery Conch Warrior", "zh-Hant": "爆螺戰士", "zh-Hans": "爆螺战士" },
   "拖拉機": { en: "Galloping Tractor", "zh-Hant": "奔騰拖拉機", "zh-Hans": "奔腾拖拉机" },
-  "船長": { en: "Captain", "zh-Hant": "船長", "zh-Hans": "船长" }
+  "船長": { en: "Captain", "zh-Hant": "黑帽船長", "zh-Hans": "黑帽船长" }
 };
 
 const EMOTION_LABELS = {
