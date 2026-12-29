@@ -1,5 +1,5 @@
 /* Service worker for 賭螺預測器 PWA. Bump VERSION on release. */
-const VERSION = "v21";
+const VERSION = "v22";
 const SHELL_CACHE = `conch-shell-${VERSION}`;
 const RUNTIME_CACHE = `conch-runtime-${VERSION}`;
 const RUNTIME_LIMIT = 60;
@@ -11,10 +11,10 @@ const SHELL_ASSETS = [
   "./index.html",
   "./records.html",
   "./settings.html",
-  "./styles.css?v=27",
-  "./i18n.js?v=27",
-  "./app.js?v=27",
-  "./voice.js?v=27",
+  "./styles.css?v=28",
+  "./i18n.js?v=28",
+  "./app.js?v=28",
+  "./voice.js?v=28",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
