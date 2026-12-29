@@ -10,7 +10,8 @@ const BASE_NAME_KEY = "conchBaseName_v1";
 const LANG_KEY = "conchLang_v1";
 const NAMES_KEY = "conchNames_v1";
 const PICK_KEY = "conchPick_v1";
-const MOOD_ICONS_KEY = "conchMoodIcons_v1";
+const MOOD_ICONS_KEY = "conchMoodIcons_v1"; // legacy, removed on reset
+const MOOD_VECTOR_KEY = "conchMoodVectors_v2";
 const NAME_LEARN_KEY = "conchNameLearned_v1";
 const SHEET_URL_KEY = "conchSheetUrl_v1";
 const SHEET_TOKEN_KEY = "conchSheetToken_v1";
@@ -21,10 +22,14 @@ const SCAN_AREAS = ["auto", "full", "left", "right", "top", "bottom", "custom"];
 // Users only need to paste their Google Sheet link; this URL is preconfigured.
 // Apps Script deployment ID: AKfycbxcWUvXPI6VgkuGzEqcAiYDMwD8S_H---y-qKtynEdHSTVPT3POXIHa9TmktJxBfhvz
 const SHEET_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxcWUvXPI6VgkuGzEqcAiYDMwD8S_H---y-qKtynEdHSTVPT3POXIHa9TmktJxBfhvz/exec";
-const MOOD_SIG = 14;
-const MOOD_MATCH_MIN = 0.9;
+const MOOD_GRID = 24;
+const MOOD_VEC_LEN = MOOD_GRID * MOOD_GRID + 3; // 24x24 luminance + 3 colour cues
+const MOOD_QUANT = 1000;
+const MOOD_MATCH_MIN = 0.86;
 const MOOD_MATCH_MARGIN = 0.04;
-const MOOD_MAX_TEMPLATES = 10;
+const MOOD_CONFLICT_MAX = 0.9;
+const MOOD_MAX_SAMPLES = 16;
+const NAME_MATCH_SURE = 0.85;
 const NAME_LEARN_MAX = 12;
 const NAME_LEARN_MIN_LEN = 2;
 
@@ -958,9 +963,8 @@ function cropRegion(img, b, y0, y1, scale) {
   return { canvas: c, sy };
 }
 
-function bestConch(text) {
+function rankConches(text) {
   const norm = normName(text);
-  let best = null;
   const perConch = {};
   for (const alias of conchAliasIndex()) {
     const match = {
@@ -970,15 +974,52 @@ function bestConch(text) {
     };
     if (betterAliasMatch(match, perConch[alias.canon])) perConch[alias.canon] = match;
   }
-  let bestMatch = null;
-  for (const canon of CONCH_LIST) {
-    const match = perConch[canon];
-    if (match && betterAliasMatch(match, bestMatch)) {
-      best = canon;
-      bestMatch = match;
+  return CONCH_LIST.map((canon) => Object.assign({ name: canon }, perConch[canon] || { score: 0, exact: false, length: 0 }))
+    .sort((a, b) => {
+      if (a.score !== b.score) return b.score - a.score;
+      if (a.exact !== b.exact) return a.exact ? -1 : 1;
+      return b.length - a.length;
+    });
+}
+
+// Always dare to guess: return the best conch even when OCR is weak, and let
+// the caller mark low-confidence results for the user to confirm or correct.
+function bestConch(text, minScore) {
+  const ranked = rankConches(text);
+  const top = ranked[0];
+  if (!top || top.score < (minScore || 0)) return { name: null, score: 0 };
+  return { name: top.name, score: top.score };
+}
+
+// Pick the highest-scoring assignment of boxes to distinct conches so a single
+// misread name cannot make several boxes guess the same conch.
+function assignConches(reads) {
+  const n = Math.min(reads.length, MAX_CONCH);
+  if (!n) return [];
+  const ranked = reads.map((r) => rankConches(r.text));
+  const used = new Set();
+  const chosen = new Array(n);
+  const suffixMax = new Array(n + 1).fill(0);
+  for (let i = n - 1; i >= 0; i--) suffixMax[i] = suffixMax[i + 1] + (ranked[i][0] ? ranked[i][0].score : 0);
+  let best = null;
+  let bestScore = -Infinity;
+
+  function search(i, total) {
+    if (best && total + suffixMax[i] <= bestScore) return;
+    if (i === n) {
+      if (total > bestScore) { bestScore = total; best = chosen.slice(); }
+      return;
+    }
+    for (const c of ranked[i]) {
+      if (used.has(c.name)) continue;
+      used.add(c.name);
+      chosen[i] = c;
+      search(i + 1, total + c.score);
+      used.delete(c.name);
     }
   }
-  return { name: bestMatch && bestMatch.score >= 0.5 ? best : null, score: bestMatch ? bestMatch.score : 0 };
+  search(0, 0);
+  return best ? best.map((c, i) => ({ conch: c.name, score: c.score, rawNameText: reads[i].text })) : [];
 }
 
 function betterAliasMatch(a, b) {
@@ -1004,21 +1045,21 @@ function bestEmotion(text) {
   return { emotion: best, count: bestN };
 }
 
-/* ---------- Mood icon templates ---------- */
+/* ---------- Mood icon vectors ---------- */
 
 function loadMoodIcons() {
-  const size = MOOD_SIG * MOOD_SIG;
   const out = {};
   EMOTIONS.forEach((em) => { out[em] = []; });
   try {
-    const raw = localStorage.getItem(MOOD_ICONS_KEY);
+    const raw = localStorage.getItem(MOOD_VECTOR_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
     EMOTIONS.forEach((em) => {
       const list = Array.isArray(parsed[em]) ? parsed[em] : [];
       out[em] = list
-        .filter((sig) => Array.isArray(sig) && sig.length === size && sig.every((v) => typeof v === "number" && isFinite(v)))
-        .slice(-MOOD_MAX_TEMPLATES);
+        .filter((sig) => Array.isArray(sig) && sig.length === MOOD_VEC_LEN
+          && sig.every((v) => typeof v === "number" && isFinite(v) && Math.abs(v) <= MOOD_QUANT))
+        .slice(-MOOD_MAX_SAMPLES);
     });
   } catch (e) { /* ignore */ }
   return out;
@@ -1028,7 +1069,7 @@ let moodIcons = loadMoodIcons();
 let moodPending = {};
 
 function saveMoodIcons() {
-  try { localStorage.setItem(MOOD_ICONS_KEY, JSON.stringify(moodIcons)); } catch (e) { /* ignore */ }
+  try { localStorage.setItem(MOOD_VECTOR_KEY, JSON.stringify(moodIcons)); } catch (e) { /* ignore */ }
 }
 
 function cosineSimilarity(a, b) {
@@ -1037,21 +1078,39 @@ function cosineSimilarity(a, b) {
   return sum;
 }
 
+function quantizeMoodVector(sig) {
+  return sig.map((v) => Math.round(Math.max(-1, Math.min(1, v)) * MOOD_QUANT));
+}
+
+function moodPrototype(samples) {
+  if (!samples.length) return null;
+  const proto = new Array(MOOD_VEC_LEN).fill(0);
+  samples.forEach((tpl) => {
+    for (let i = 0; i < MOOD_VEC_LEN; i++) proto[i] += tpl[i];
+  });
+  for (let i = 0; i < MOOD_VEC_LEN; i++) proto[i] /= samples.length;
+  const norm = Math.sqrt(proto.reduce((a, v) => a + v * v, 0)) || 1;
+  return proto.map((v) => v / norm);
+}
+
 function moodIconScores(sig) {
   const scores = {};
   EMOTIONS.forEach((em) => {
+    const samples = moodIcons[em] || [];
+    if (!samples.length) return;
+    const proto = moodPrototype(samples);
     let best = -Infinity;
-    (moodIcons[em] || []).forEach((tpl) => {
+    samples.forEach((tpl) => {
       const score = cosineSimilarity(sig, tpl);
       if (score > best) best = score;
     });
-    if (best > -Infinity) scores[em] = best;
+    scores[em] = 0.6 * cosineSimilarity(sig, proto) + 0.4 * best;
   });
   return scores;
 }
 
 function matchMoodIcon(sig) {
-  if (!Array.isArray(sig) || sig.length !== MOOD_SIG * MOOD_SIG) return null;
+  if (!Array.isArray(sig) || sig.length !== MOOD_VEC_LEN) return null;
   const scores = moodIconScores(sig);
   const ranked = Object.keys(scores).map((em) => [em, scores[em]]).sort((a, b) => b[1] - a[1]);
   if (!ranked.length) return null;
@@ -1065,41 +1124,47 @@ function matchMoodIcon(sig) {
 
 function learnMoodIcon(emotion, sig) {
   if (!EMOTIONS.includes(emotion)) return false;
-  if (!Array.isArray(sig) || sig.length !== MOOD_SIG * MOOD_SIG) return false;
+  if (!Array.isArray(sig) || sig.length !== MOOD_VEC_LEN) return false;
+  const vec = quantizeMoodVector(sig);
   let changed = false;
   EMOTIONS.forEach((em) => {
     if (em === emotion) return;
     const existing = moodIcons[em] || [];
-    const kept = existing.filter((tpl) => cosineSimilarity(tpl, sig) < MOOD_MATCH_MIN);
+    const kept = existing.filter((tpl) => cosineSimilarity(tpl, vec) < MOOD_CONFLICT_MAX);
     if (kept.length !== existing.length) { moodIcons[em] = kept; changed = true; }
   });
   const list = moodIcons[emotion] || (moodIcons[emotion] = []);
-  if (!list.some((tpl) => cosineSimilarity(tpl, sig) >= 0.995)) {
-    list.push(sig);
-    if (list.length > MOOD_MAX_TEMPLATES) list.splice(0, list.length - MOOD_MAX_TEMPLATES);
+  if (!list.some((tpl) => cosineSimilarity(tpl, vec) >= 0.995)) {
+    list.push(vec);
+    if (list.length > MOOD_MAX_SAMPLES) list.splice(0, list.length - MOOD_MAX_SAMPLES);
     changed = true;
   }
   if (changed) saveMoodIcons();
-  return true;
+  return changed;
 }
 
-function iconInk(r, g, b) {
+// Ink = clearly different from this card's own background, or a saturated
+// colour that stands out even at similar luminance (works on light/dark themes).
+function iconInk(r, g, b, bgR, bgG, bgB) {
   const mx = Math.max(r, g, b);
   const mn = Math.min(r, g, b);
   const sat = mx === 0 ? 0 : (mx - mn) / mx;
-  const value = mx / 255;
-  return (sat > 0.35 && value > 0.25) || value < 0.42;
+  const colored = sat > 0.35 && mx > 70;
+  const diff = Math.hypot(r - bgR, g - bgG, b - bgB);
+  return colored || diff > 40;
 }
 
+// Cut out the mood icon from anywhere in the box, then map every mood into one
+// unified, scale/position/colour-normalised vector for prototype learning.
 function iconSignature(img, box) {
   try {
     const iw = img.naturalWidth || img.width || 0;
     const ih = img.naturalHeight || img.height || 0;
     if (!iw || !ih) return null;
-    const rx0 = Math.max(0, Math.round(box.x + box.w * 0.02));
-    const rx1 = Math.min(iw, Math.round(box.x + box.w * 0.5));
-    const ry0 = Math.max(0, Math.round(box.y + box.h * 0.05));
-    const ry1 = Math.min(ih, Math.round(box.y + box.h * 0.5));
+    const rx0 = Math.max(0, Math.floor(box.x));
+    const ry0 = Math.max(0, Math.floor(box.y));
+    const rx1 = Math.min(iw, Math.ceil(box.x + box.w));
+    const ry1 = Math.min(ih, Math.ceil(box.y + box.h));
     const w = rx1 - rx0;
     const h = ry1 - ry0;
     if (w < 24 || h < 24) return null;
@@ -1112,16 +1177,30 @@ function iconSignature(img, box) {
     ctx.drawImage(img, rx0, ry0, w, h, 0, 0, w, h);
     const data = ctx.getImageData(0, 0, w, h).data;
 
+    // Estimate the card background from its border strips so the mask works on
+    // both light and dark themes.
+    const edge = Math.max(2, Math.round(Math.min(w, h) * 0.06));
+    let bgR = 0, bgG = 0, bgB = 0, bgN = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (x >= edge && x < w - edge && y >= edge && y < h - edge) continue;
+        const i = (y * w + x) * 4;
+        bgR += data[i]; bgG += data[i + 1]; bgB += data[i + 2]; bgN++;
+      }
+    }
+    bgR /= bgN; bgG /= bgN; bgB /= bgN;
+
     const mask = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
-        mask[y * w + x] = iconInk(data[i], data[i + 1], data[i + 2]) ? 1 : 0;
+        mask[y * w + x] = iconInk(data[i], data[i + 1], data[i + 2], bgR, bgG, bgB) ? 1 : 0;
       }
     }
 
+    // 8-connected components; small strokes of one glyph are merged later.
     const seen = new Uint8Array(w * h);
-    let icon = null;
+    const comps = [];
     for (let y = 1; y < h - 1; y++) {
       for (let x = 1; x < w - 1; x++) {
         const start = y * w + x;
@@ -1150,43 +1229,112 @@ function iconSignature(img, box) {
         }
         const cw = x1 - x0 + 1;
         const ch = y1 - y0 + 1;
-        const ar = cw / ch;
-        if (count < 120 || cw < 18 || ch < 18 || cw > 130 || ch > 130) continue;
-        if (ar < 0.55 || ar > 1.8) continue;
-        if (!icon || count > icon.count) icon = { x: x0, y: y0, w: cw, h: ch, count };
+        if (count < 16 || cw < 5 || ch < 5) continue;
+        comps.push({ x0, y0, x1, y1, w: cw, h: ch, count });
       }
     }
-    if (!icon) return null;
+    if (!comps.length) return null;
 
-    const pad = Math.max(1, Math.round(Math.max(icon.w, icon.h) * 0.04));
-    const sx0 = Math.max(0, icon.x - pad);
-    const sy0 = Math.max(0, icon.y - pad);
-    const sx1 = Math.min(w, icon.x + icon.w + pad);
-    const sy1 = Math.min(h, icon.y + icon.h + pad);
-    if (sx1 - sx0 < 4 || sy1 - sy0 < 4) return null;
+    comps.sort((a, b) => b.count - a.count);
+    const used = new Uint8Array(comps.length);
+    const clusters = [];
+    for (let i = 0; i < comps.length; i++) {
+      if (used[i]) continue;
+      used[i] = 1;
+      const seed = comps[i];
+      let x0 = seed.x0, y0 = seed.y0, x1 = seed.x1, y1 = seed.y1, ink = seed.count;
+      const reach = Math.max(seed.w, seed.h) * 0.3;
+      for (let j = i + 1; j < comps.length; j++) {
+        if (used[j]) continue;
+        const c = comps[j];
+        const gapX = Math.max(0, Math.max(x0 - c.x1, c.x0 - x1));
+        const gapY = Math.max(0, Math.max(y0 - c.y1, c.y0 - y1));
+        if (Math.hypot(gapX, gapY) > reach) continue;
+        const nx0 = Math.min(x0, c.x0), ny0 = Math.min(y0, c.y0);
+        const nx1 = Math.max(x1, c.x1), ny1 = Math.max(y1, c.y1);
+        // Never absorb a wide text line into an icon glyph.
+        const nar = (nx1 - nx0 + 1) / (ny1 - ny0 + 1);
+        if (nar < 0.4 || nar > 1.8) continue;
+        used[j] = 1;
+        x0 = nx0; y0 = ny0; x1 = nx1; y1 = ny1;
+        ink += c.count;
+      }
+      const cw = x1 - x0 + 1;
+      const ch = y1 - y0 + 1;
+      const ar = cw / ch;
+      const fill = ink / (cw * ch);
+      if (ink < 120 || ar < 0.35 || ar > 2.8 || fill < 0.08) continue;
+      if (cw > w * 0.9 || ch > h * 0.9) continue; // whole-line text, not an icon
+      const squareness = 1 - Math.min(1, Math.abs(Math.log(ar)) / 1.2);
+      const sizeFit = 1 - Math.min(1, Math.abs(Math.sqrt(cw * ch) / Math.min(w, h) - 0.42) / 0.42);
+      const score = Math.min(1, ink / 900) * 0.3 + squareness * 0.35
+        + sizeFit * 0.25 + Math.min(1, fill / 0.45) * 0.1;
+      clusters.push({ x0, y0, x1, y1, w: cw, h: ch, ink, score });
+    }
+    if (!clusters.length) return null;
+    clusters.sort((a, b) => b.score - a.score);
+    const icon = clusters[0];
+
+    // Unified transform: pad to a square centred on the icon, sample a fixed
+    // MOOD_GRID x MOOD_GRID luminance grid, mean-centre and L2-normalise.
+    const pad = Math.max(2, Math.round(Math.max(icon.w, icon.h) * 0.08));
+    const sx0 = Math.max(0, icon.x0 - pad);
+    const sy0 = Math.max(0, icon.y0 - pad);
+    const sx1 = Math.min(w, icon.x1 + pad + 1);
+    const sy1 = Math.min(h, icon.y1 + pad + 1);
+    const side = Math.max(sx1 - sx0, sy1 - sy0);
+    const cx = (sx0 + sx1) / 2;
+    const cy = (sy0 + sy1) / 2;
+    const ox = cx - side / 2;
+    const oy = cy - side / 2;
 
     const values = [];
-    for (let gy = 0; gy < MOOD_SIG; gy++) {
-      for (let gx = 0; gx < MOOD_SIG; gx++) {
-        const xa = Math.floor(sx0 + ((sx1 - sx0) * gx) / MOOD_SIG);
-        const xb = Math.max(xa + 1, Math.floor(sx0 + ((sx1 - sx0) * (gx + 1)) / MOOD_SIG));
-        const ya = Math.floor(sy0 + ((sy1 - sy0) * gy) / MOOD_SIG);
-        const yb = Math.max(ya + 1, Math.floor(sy0 + ((sy1 - sy0) * (gy + 1)) / MOOD_SIG));
+    let total = 0;
+    for (let gy = 0; gy < MOOD_GRID; gy++) {
+      for (let gx = 0; gx < MOOD_GRID; gx++) {
+        const xa = Math.floor(ox + (side * gx) / MOOD_GRID);
+        const xb = Math.max(xa + 1, Math.ceil(ox + (side * (gx + 1)) / MOOD_GRID));
+        const ya = Math.floor(oy + (side * gy) / MOOD_GRID);
+        const yb = Math.max(ya + 1, Math.ceil(oy + (side * (gy + 1)) / MOOD_GRID));
         let sum = 0, n = 0;
-        for (let y = ya; y < Math.min(yb, h); y++) {
-          for (let x = xa; x < Math.min(xb, w); x++) {
+        for (let y = Math.max(0, ya); y < Math.min(yb, h); y++) {
+          for (let x = Math.max(0, xa); x < Math.min(xb, w); x++) {
             const i = (y * w + x) * 4;
             sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
             n++;
           }
         }
-        values.push(n ? sum / n : 0);
+        const v = n ? sum / n : 255;
+        values.push(v);
+        total += v;
       }
     }
-    const mean = values.reduce((a, b) => a + b, 0) / values.length;
+    const mean = total / values.length;
     const centered = values.map((v) => v - mean);
     const norm = Math.sqrt(centered.reduce((a, v) => a + v * v, 0)) || 1;
-    return centered.map((v) => v / norm);
+    const vec = centered.map((v) => v / norm);
+
+    // 3 low-weight colour cues from the ink pixels (same vector for all moods).
+    let inkR = 0, inkG = 0, inkB = 0, satSum = 0, inkN = 0;
+    for (let y = icon.y0; y <= icon.y1; y++) {
+      for (let x = icon.x0; x <= icon.x1; x++) {
+        if (!mask[y * w + x]) continue;
+        const i = (y * w + x) * 4;
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        inkR += r; inkG += g; inkB += b;
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        satSum += mx === 0 ? 0 : (mx - mn) / mx;
+        inkN++;
+      }
+    }
+    if (inkN) {
+      const r = inkR / inkN, g = inkG / inkN, b = inkB / inkN;
+      vec.push(((r - g) / 255) * 0.5, ((b - (r + g) / 2) / 255) * 0.5, ((satSum / inkN) - 0.5) * 0.5);
+    } else {
+      vec.push(0, 0, 0);
+    }
+    const fullNorm = Math.sqrt(vec.reduce((a, v) => a + v * v, 0)) || 1;
+    return vec.map((v) => v / fullNorm);
   } catch (e) {
     return null;
   }
@@ -1288,7 +1436,7 @@ async function handleImageFile(file) {
       for (const candidate of [found.candidates[0]].concat(rivals)) {
         const reads = [];
         for (const b of candidate.boxes) reads.push(await readNameForBox(worker, img, b));
-        const hits = reads.filter((r) => r.name.name).length;
+        const hits = reads.filter((r) => r.name.score >= NAME_MATCH_SURE).length;
         const rank = hits * 10 + candidate.score;
         if (!bestPick || rank > bestPick.rank) bestPick = { candidate, reads, rank };
       }
@@ -1306,16 +1454,17 @@ async function handleImageFile(file) {
     let pairs = [];
     const logLines = [];
     const unmatchedNameTexts = [];
+    let fallbackPool = [];
     let pendingUnmatched = 0;
     moodPending = {};
     namePending = {};
     namePendingPool = [];
+    const boxData = [];
 
     for (let i = 0; i < boxes.length; i++) {
       const b = boxes[i];
       const read = cachedNames[i] || await readNameForBox(worker, img, b);
       const nameText = read.text;
-      const name = read.name;
 
       const sig = iconSignature(img, b);
       let em = { emotion: null, count: 0 };
@@ -1334,40 +1483,43 @@ async function handleImageFile(file) {
         emText = (ed.data.text || "").trim();
         em = bestEmotion(emText);
       }
+      boxData.push({ text: nameText, sig, em, emText, emFromIcon });
 
-      const normNameText = normName(nameText);
-      if (name.name) {
-        if (sig) moodPending[name.name] = sig;
-        if (sig && !em.emotion) pendingUnmatched++;
-      } else if (normNameText.length >= NAME_LEARN_MIN_LEN) {
-        unmatchedNameTexts.push(nameText);
-      }
-
-      logLines.push(t("ocr.logLine", {
-        i: i + 1,
-        nameText: nameText.replace(/\s+/g, ""),
-        name: name.name ? conchLabel(name.name) : "?",
-        score: Math.round((name.score || 0) * 100),
-        emText: emFromIcon ? t("ocr.iconTag") : emText.replace(/\s+/g, ""),
-        emotion: em.emotion ? emotionLabel(em.emotion) : "?"
-      }));
-      if (name.name) {
-        pairs.push({
-          conch: name.name,
-          emotion: em.emotion || "",
-          uncertain: !em.emotion || (name.score || 0) < 1,
-          box: i + 1,
-          rawNameText: nameText
-        });
-      }
-
+      // Show progress before the final assignment resolves duplicate guesses.
       setOcrStatus(t("ocr.boxStatus", {
         i: i + 1,
         total: boxes.length,
-        name: name.name ? conchLabel(name.name) : "?",
+        name: read.name.name ? conchLabel(read.name.name) : "?",
         emotion: em.emotion ? emotionLabel(em.emotion) : "?"
       }), 0.15 + 0.85 * ((i + 1) / boxes.length));
     }
+
+    // Dare to guess: assign every box to a distinct conch with the best total
+    // score, then keep the raw OCR text pending so a correction teaches it.
+    const assigned = assignConches(boxData);
+    assigned.forEach((a, i) => {
+      const d = boxData[i];
+      if (d.sig) {
+        moodPending[a.conch] = d.sig;
+        if (!d.em.emotion) pendingUnmatched++;
+      }
+      if (normName(a.rawNameText).length < NAME_LEARN_MIN_LEN) unmatchedNameTexts.push(a.rawNameText);
+      logLines.push(t("ocr.logLine", {
+        i: i + 1,
+        nameText: a.rawNameText.replace(/\s+/g, ""),
+        name: conchLabel(a.conch),
+        score: Math.round(a.score * 100),
+        emText: d.emFromIcon ? t("ocr.iconTag") : d.emText.replace(/\s+/g, ""),
+        emotion: d.em.emotion ? emotionLabel(d.em.emotion) : "?"
+      }));
+      pairs.push({
+        conch: a.conch,
+        emotion: d.em.emotion || "",
+        uncertain: !d.em.emotion || a.score < 1,
+        box: i + 1,
+        rawNameText: a.rawNameText
+      });
+    });
 
     // Small split-screen cards can defeat the box crop. Fall back to reading
     // the whole selected area and pairing conch names with nearby mood text.
@@ -1386,9 +1538,12 @@ async function handleImageFile(file) {
             conch: p.conch,
             emotion: p.emotion || "",
             uncertain: !p.emotion,
-            box: "-"
+            box: "-",
+            rawNameText: p.rawNameText || ""
           }));
-          namePendingPool = [];
+          fallbackPool = collectWords(areaData)
+            .map((w) => w.text)
+            .filter((text) => normName(text).length >= NAME_LEARN_MIN_LEN);
         }
       } catch (e) { /* whole-area fallback is best effort */ }
     }
@@ -1398,7 +1553,7 @@ async function handleImageFile(file) {
     el("ocrText").textContent = logLines.join("\n");
     el("ocrTextWrap").classList.remove("hidden");
 
-    namePendingPool = unmatchedNameTexts.slice();
+    namePendingPool = unmatchedNameTexts.concat(fallbackPool);
     const withEmotion = pairs.filter((p) => p.emotion);
     if (pairs.length) applyDetected(pairs);
     else namePending = {};
@@ -1426,7 +1581,13 @@ function matchConch(text) {
   const norm = normName(text);
   if (!norm) return null;
   for (const alias of conchAliasIndex()) {
-    if (norm.includes(alias.norm)) return alias.canon;
+    if (norm.includes(alias.norm)) return { canon: alias.canon, raw: text };
+  }
+  // Dare to guess on garbled whole-area OCR too, but only for words with enough
+  // characters so stray UI labels are not turned into conches.
+  if (norm.length >= NAME_LEARN_MIN_LEN) {
+    const guess = bestConch(text, 0.35);
+    if (guess.name) return { canon: guess.name, raw: text };
   }
   return null;
 }
@@ -1462,7 +1623,7 @@ function parseConchFromOCR(data) {
   words.forEach((w) => {
     const c = matchConch(w.text);
     if (c) {
-      conchHits.push({ name: c, cx: (w.bbox.x0 + w.bbox.x1) / 2, cy: (w.bbox.y0 + w.bbox.y1) / 2 });
+      conchHits.push({ name: c.canon, raw: c.raw, cx: (w.bbox.x0 + w.bbox.x1) / 2, cy: (w.bbox.y0 + w.bbox.y1) / 2 });
     }
     emotes.push(...emotionTokens(w));
   });
@@ -1479,11 +1640,11 @@ function parseConchFromOCR(data) {
     });
     if (best !== null) {
       used.add(best);
-      pairs.push({ conch: ch.name, emotion: emotes[best].em });
+      pairs.push({ conch: ch.name, emotion: emotes[best].em, rawNameText: ch.raw });
     } else {
       // A stylised mood icon may not OCR; still select the conch and let the
       // user confirm its mood manually.
-      pairs.push({ conch: ch.name, emotion: "" });
+      pairs.push({ conch: ch.name, emotion: "", rawNameText: ch.raw });
     }
   });
 
@@ -2270,7 +2431,8 @@ function renderGrid() {
       if (state.emotions[name] === em) btn.classList.add("active");
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (!state.selected.has(name)) toggleConch(name, true);
+        let learnedName = false;
+        if (!state.selected.has(name) && toggleConch(name, true)) learnedName = true;
         const previous = state.emotions[name];
         state.emotions[name] = em;
         state.uncertain.delete(name);
@@ -2280,9 +2442,8 @@ function renderGrid() {
           const iconMatch = matchMoodIcon(sig);
           if (!iconMatch || iconMatch.emotion !== em) learnedMood = learnMoodIcon(em, sig);
         }
-        let learnedName = false;
         const rawName = namePending[name];
-        if (rawName) learnedName = learnConchName(name, rawName);
+        if (rawName && learnConchName(name, rawName)) learnedName = true;
         renderGrid();
         updateCounter();
         refreshResults();
@@ -2320,7 +2481,9 @@ function takeNamePendingFor(canon) {
   return namePendingPool.splice(bestIdx, 1)[0] || "";
 }
 
+// Returns true when the correction immediately produced a learned name alias.
 function toggleConch(name, forceSelect) {
+  let learned = false;
   if (state.selected.has(name) && !forceSelect) {
     state.selected.delete(name);
     delete state.emotions[name];
@@ -2332,16 +2495,22 @@ function toggleConch(name, forceSelect) {
   } else if (!state.selected.has(name)) {
     if (state.selected.size >= MAX_CONCH) {
       flashHint(t("pick.maxFlash", { n: MAX_CONCH }));
-      return;
+      return false;
     }
     state.selected.add(name);
     if (!namePending[name]) {
       const pending = takeNamePendingFor(name);
-      if (pending) namePending[name] = pending;
+      if (pending) {
+        namePending[name] = pending;
+        // A correction is learned right away, even before mood confirmation.
+        learned = learnConchName(name, pending);
+      }
     }
   }
   renderGrid();
   updateCounter();
+  if (learned && !forceSelect) flashHint(t("pick.nameLearned", { name: conchLabel(name) }));
+  return learned;
 }
 
 function updateCounter() {
@@ -3030,7 +3199,10 @@ function resetNameSettings() {
 function resetMoodIcons() {
   moodIcons = {};
   moodPending = {};
-  try { localStorage.removeItem(MOOD_ICONS_KEY); } catch (e) { /* ignore */ }
+  try {
+    localStorage.removeItem(MOOD_VECTOR_KEY);
+    localStorage.removeItem(MOOD_ICONS_KEY);
+  } catch (e) { /* ignore */ }
   const hint = el("moodHint");
   if (hint) hint.textContent = t("settings.moodResetDone");
 }
